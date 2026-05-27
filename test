@@ -1,0 +1,823 @@
+{
+  "name": "greenox-kalkulator",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "recharts": "^2.12.7"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.1",
+    "vite": "^5.4.2"
+  }
+}
+import { defineConfig } from 'vite'
+import react from '@vitejs/plugin-react'
+
+export default defineConfig({
+  plugins: [react()],
+})
+{
+  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
+}
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>GREENOX Franchise-Kalkulator</title>
+    <meta name="description" content="Interaktiver Wirtschaftlichkeitsrechner für GREENOX Franchise-Interessenten" />
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+    <style>
+      *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+      body { background: #f3f4f3; }
+      input[type=number]::-webkit-inner-spin-button,
+      input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; }
+      input[type=number] { -moz-appearance: textfield; }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>
+import { StrictMode } from 'react'
+import { createRoot } from 'react-dom/client'
+import App from './App.jsx'
+
+createRoot(document.getElementById('root')).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+)
+import { useState, useMemo } from "react";
+import {
+  ComposedChart, Bar, Line, AreaChart, Area,
+  XAxis, YAxis, CartesianGrid, Tooltip, Legend,
+  ResponsiveContainer, ReferenceLine
+} from "recharts";
+
+// ── Brand ─────────────────────────────────────────────────────────────────────
+const G      = "#05780c";
+const G2     = "#1a5c3a";
+const WARN   = "#d97706";
+const DANGER = "#b91c1c";
+const LIGHT  = "#f0f7f0";
+const GREY   = "#f4f4f4";
+
+// ── Formatters ────────────────────────────────────────────────────────────────
+const eur = v => new Intl.NumberFormat("de-DE",{style:"currency",currency:"EUR",maximumFractionDigits:0}).format(v);
+const pct = v => `${(v*100).toFixed(1)} %`;
+const num = v => new Intl.NumberFormat("de-DE",{maximumFractionDigits:0}).format(v);
+
+// ── Helpers ───────────────────────────────────────────────────────────────────
+const clr = v => v >= 0 ? G : DANGER;
+const YEARS = [1,2,3,4,5];
+
+// ── Sub-components ────────────────────────────────────────────────────────────
+
+function Card({ children, style = {} }) {
+  return (
+    <div style={{
+      background:"#fff", borderRadius:12, padding:"20px 22px",
+      boxShadow:"0 1px 8px rgba(0,0,0,0.07)", ...style
+    }}>{children}</div>
+  );
+}
+
+function SecHead({ children, sub }) {
+  return (
+    <div style={{ marginBottom:16 }}>
+      <div style={{ display:"flex", alignItems:"center", gap:8 }}>
+        <div style={{ width:3, height:18, background:G, borderRadius:2 }}/>
+        <span style={{ fontWeight:800, fontSize:14, letterSpacing:"-0.01em" }}>{children}</span>
+      </div>
+      {sub && <div style={{ fontSize:11, color:"#888", marginTop:3, paddingLeft:11 }}>{sub}</div>}
+    </div>
+  );
+}
+
+function KPIBand({ items }) {
+  return (
+    <div style={{ display:"grid", gridTemplateColumns:`repeat(${items.length},1fr)`, gap:10, marginBottom:20 }}>
+      {items.map((it,i) => (
+        <div key={i} style={{
+          background:"#fff", borderRadius:10, padding:"14px 16px",
+          boxShadow:"0 1px 6px rgba(0,0,0,0.07)",
+          borderTop:`3px solid ${it.col||G}`
+        }}>
+          <div style={{ fontSize:10, fontWeight:700, color:"#999", textTransform:"uppercase", letterSpacing:"0.07em", marginBottom:5 }}>{it.label}</div>
+          <div style={{ fontSize:22, fontWeight:900, color:it.col||"#1a1a1a", lineHeight:1 }}>{it.value}</div>
+          {it.sub && <div style={{ fontSize:11, color:"#888", marginTop:3 }}>{it.sub}</div>}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function NumField({ label, value, onChange, unit="€", min=0, step=1000, compact=false, hint }) {
+  return (
+    <div style={{ marginBottom: compact?8:12 }}>
+      {label && <label style={{ fontSize:11, fontWeight:600, color:"#555", display:"block", marginBottom:3 }}>{label}</label>}
+      <div style={{ display:"flex", alignItems:"center", border:"1.5px solid #e0e0e0", borderRadius:6, overflow:"hidden" }}>
+        {unit && <span style={{ padding:"6px 9px", background:GREY, fontSize:12, color:"#666", borderRight:"1px solid #e0e0e0", whiteSpace:"nowrap" }}>{unit}</span>}
+        <input
+          type="number" value={value} min={min} step={step}
+          onChange={e => onChange(Math.max(min, Number(e.target.value)))}
+          style={{ flex:1, padding:"6px 10px", border:"none", outline:"none", fontSize:13, fontWeight:700, color:"#111", background:"transparent", minWidth:0 }}
+        />
+      </div>
+      {hint && <div style={{ fontSize:10, color:"#aaa", marginTop:2 }}>{hint}</div>}
+    </div>
+  );
+}
+
+function Toggle({ options, value, onChange }) {
+  return (
+    <div style={{ display:"flex", background:GREY, borderRadius:8, padding:3, gap:2 }}>
+      {options.map(o => (
+        <button key={o.value} onClick={() => onChange(o.value)} style={{
+          flex:1, padding:"6px 10px", border:"none", borderRadius:6, cursor:"pointer",
+          fontSize:12, fontWeight:700,
+          background: value===o.value ? (o.value==="best"?G : o.value==="worst"?DANGER : G2) : "transparent",
+          color: value===o.value ? "#fff" : "#777",
+          transition:"all 0.15s"
+        }}>{o.label}</button>
+      ))}
+    </div>
+  );
+}
+
+function CustomTooltip({ active, payload, label }) {
+  if (!active || !payload?.length) return null;
+  return (
+    <div style={{ background:"#fff", border:"1px solid #e8e8e8", borderRadius:8, padding:"10px 14px", fontSize:12, boxShadow:"0 4px 16px rgba(0,0,0,0.1)" }}>
+      <div style={{ fontWeight:800, marginBottom:6, color:"#333" }}>{label}</div>
+      {payload.map((p,i) => (
+        <div key={i} style={{ color:p.color, marginBottom:2, display:"flex", justifyContent:"space-between", gap:16 }}>
+          <span>{p.name}</span>
+          <strong>{typeof p.value==="number" ? eur(p.value) : p.value}</strong>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ── Jahres-Grid (Umsatz + MA pro Jahr) ───────────────────────────────────────
+function JahresGrid({ yearlyData, onChange, gehaltGF, gehaltMA }) {
+  return (
+    <div style={{ overflowX:"auto" }}>
+      <table style={{ width:"100%", borderCollapse:"collapse", fontSize:12 }}>
+        <thead>
+          <tr>
+            <td style={{ padding:"6px 8px", color:"#999", fontSize:11 }}/>
+            {YEARS.map(j => (
+              <td key={j} style={{ padding:"6px 8px", textAlign:"center", fontWeight:800, color:G2, fontSize:12 }}>
+                Jahr {j}
+              </td>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          <tr style={{ background:LIGHT }}>
+            <td style={{ padding:"8px 8px 4px", fontWeight:600, fontSize:11, color:"#444", whiteSpace:"nowrap" }}>
+              Umsatz (€)
+            </td>
+            {YEARS.map(j => (
+              <td key={j} style={{ padding:"4px 4px" }}>
+                <input
+                  type="number" value={yearlyData[j-1].umsatz} min={0} step={5000}
+                  onChange={e => onChange(j-1, "umsatz", Math.max(0, Number(e.target.value)))}
+                  style={{
+                    width:"100%", padding:"6px 8px", border:"1.5px solid #c8e6c9",
+                    borderRadius:6, fontSize:12, fontWeight:700, color:G2,
+                    background:"#fff", outline:"none", textAlign:"right"
+                  }}
+                />
+              </td>
+            ))}
+          </tr>
+          <tr>
+            <td style={{ padding:"8px 8px 4px", fontWeight:600, fontSize:11, color:"#444", whiteSpace:"nowrap" }}>
+              Mitarbeiter (Anz.)
+            </td>
+            {YEARS.map(j => (
+              <td key={j} style={{ padding:"4px 4px" }}>
+                <input
+                  type="number" value={yearlyData[j-1].anzahlMA} min={0} max={20} step={1}
+                  onChange={e => onChange(j-1, "anzahlMA", Math.max(0, Number(e.target.value)))}
+                  style={{
+                    width:"100%", padding:"6px 8px", border:"1.5px solid #e0e0e0",
+                    borderRadius:6, fontSize:12, fontWeight:700, color:"#333",
+                    background:"#fff", outline:"none", textAlign:"center"
+                  }}
+                />
+              </td>
+            ))}
+          </tr>
+          <tr style={{ background:"#f9f9f9" }}>
+            <td style={{ padding:"8px 8px 4px", fontWeight:600, fontSize:11, color:"#888", whiteSpace:"nowrap" }}>
+              Personalkosten (€)
+            </td>
+            {YEARS.map(j => {
+              const pk = Math.round((gehaltGF + gehaltMA * yearlyData[j-1].anzahlMA) * 1.30);
+              return (
+                <td key={j} style={{ padding:"8px 8px", textAlign:"right", fontSize:12, color:"#888", fontVariantNumeric:"tabular-nums" }}>
+                  {num(pk)}
+                </td>
+              );
+            })}
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+// ══════════════════════════════════════════════════════════════════════════════
+export default function GreenoxKalkulator() {
+
+  // ── Tab ─────────────────────────────────────────────────────────────────────
+  const [tab, setTab] = useState("planung"); // planung | ergebnis | details
+
+  // ── Szenario ────────────────────────────────────────────────────────────────
+  const [szenario, setSzenario] = useState("base");
+
+  // ── Investition ─────────────────────────────────────────────────────────────
+  const [franchiseGebuehr, setFranchiseGebuehr] = useState(27500);
+  const [itAusstattung, setItAusstattung]         = useState(20000);
+  const [ekPct, setEkPct]                         = useState(30);
+  const [zinsPct, setZinsPct]                     = useState(5.5);
+  const [laufzeit, setLaufzeit]                   = useState(5);
+
+  // ── Franchise-Konditionen ───────────────────────────────────────────────────
+  const [franchisePct, setFranchisePct] = useState(10);
+  const [werbePct, setWerbePct]         = useState(2);
+
+  // ── Gehälter ────────────────────────────────────────────────────────────────
+  const [gehaltGF, setGehaltGF] = useState(60000);
+  const [gehaltMA, setGehaltMA] = useState(36000);
+
+  // ── Betriebskosten (fix, jährlich) ─────────────────────────────────────────
+  const [miete, setMiete]                   = useState(18000);
+  const [fahrzeug, setFahrzeug]             = useState(8400);
+  const [versicherungen, setVersicherungen] = useState(3600);
+  const [steuerberater, setSteuerberater]   = useState(4800);
+  const [itSoftware, setItSoftware]         = useState(3600);
+  const [marketing, setMarketing]           = useState(6000);
+  const [sonstiges, setSonstiges]           = useState(3000);
+
+  // ── Jahresweise Planung ─────────────────────────────────────────────────────
+  const [yearlyData, setYearlyData] = useState([
+    { umsatz: 180000, anzahlMA: 1 },
+    { umsatz: 240000, anzahlMA: 1 },
+    { umsatz: 330000, anzahlMA: 2 },
+    { umsatz: 420000, anzahlMA: 2 },
+    { umsatz: 500000, anzahlMA: 3 },
+  ]);
+
+  const handleYearChange = (idx, field, val) => {
+    setYearlyData(prev => prev.map((row, i) => i === idx ? { ...row, [field]: val } : row));
+  };
+
+  // ── Berechnung ───────────────────────────────────────────────────────────────
+  const calc = useMemo(() => {
+    const gesamtInvest = franchiseGebuehr + itAusstattung;
+    const eigenkapital = Math.round(gesamtInvest * ekPct / 100);
+    const fremdkapital = gesamtInvest - eigenkapital;
+    const r = zinsPct / 100;
+
+    // Annuität (wenn FK > 0)
+    const annuitaet = fremdkapital > 0 && laufzeit > 0
+      ? fremdkapital * (r * Math.pow(1 + r, laufzeit)) / (Math.pow(1 + r, laufzeit) - 1)
+      : 0;
+
+    // Szenario-Faktor auf Umsatz
+    const sFactor = szenario === "worst" ? 0.65 : szenario === "best" ? 1.35 : 1.0;
+
+    // Variable Gesamtkosten-Quote
+    const varQ = (franchisePct + werbePct) / 100;
+
+    // Feste sonstige Betriebskosten
+    const fixSonstig = miete + fahrzeug + versicherungen + steuerberater + itSoftware + marketing + sonstiges;
+
+    // Tilgungsplan (Annuitätenkredit) – declining interest
+    let restSchuld = fremdkapital;
+    const tilgungsplan = YEARS.map(j => {
+      if (restSchuld <= 0) return { zins: 0, tilgung: 0 };
+      const zinsBetrag  = Math.round(restSchuld * r);
+      const tilgBetrag  = Math.round(annuitaet - zinsBetrag);
+      restSchuld = Math.max(0, restSchuld - tilgBetrag);
+      return { zins: zinsBetrag, tilgung: tilgBetrag };
+    });
+
+    // Jahresrechnung
+    let kumulativCF = -gesamtInvest; // Startpunkt = Investition
+    const data = YEARS.map((j, idx) => {
+      const umsatz       = Math.round(yearlyData[idx].umsatz * sFactor);
+      const anzMA        = yearlyData[idx].anzahlMA;
+      const personalK    = Math.round((gehaltGF + gehaltMA * anzMA) * 1.30);
+      const varK         = Math.round(umsatz * varQ);
+      const fixK         = personalK + fixSonstig;
+      const gesamtKosten = varK + fixK;
+      const ebitda       = umsatz - gesamtKosten;
+      // Abschreibungen: Investition linear über 5 Jahre
+      const afa          = Math.round(gesamtInvest / 5);
+      const ebit         = ebitda - afa;
+      const zins         = tilgungsplan[idx].zins;
+      const ebt          = ebit - zins;
+      const gewerbesteuer= Math.max(0, Math.round(Math.max(0, ebit - 24500) * 0.14)); // GewSt-Messbetrag vereinfacht
+      const koerperschaft= Math.max(0, Math.round(ebt * 0.15));
+      const soliz        = Math.round(koerperschaft * 0.055);
+      const steuern      = gewerbesteuer + koerperschaft + soliz;
+      const jahresergebnis = ebt - steuern;
+      // Cashflow = Jahresergebnis + AfA (non-cash) - Tilgung
+      const operativerCF = jahresergebnis + afa;
+      const freiCF       = operativerCF - tilgungsplan[idx].tilgung;
+      kumulativCF       += operativerCF;
+      // Break-Even-Umsatz: fixK / (1 - varQ)
+      const beUmsatz     = Math.round(fixK / (1 - varQ));
+      return {
+        name: `Jahr ${j}`,
+        umsatz, varK, fixK, personalK, gesamtKosten,
+        ebitda, afa, ebit, zins, ebt,
+        steuern, jahresergebnis,
+        operativerCF, freiCF,
+        kumulativCF: Math.round(kumulativCF),
+        beUmsatz, anzMA,
+        umsatzNachVariabel: umsatz - varK,
+      };
+    });
+
+    // Aggregierte KPIs
+    const gesamtGewinn = data.reduce((s,d) => s + d.jahresergebnis, 0);
+    const roi5 = gesamtGewinn / gesamtInvest;
+    const paybackIdx = data.findIndex(d => d.kumulativCF >= 0);
+    const beJahr = data.findIndex(d => d.ebit >= 0) + 1;
+    const uvMin = Math.max(0, data[4].ebit * 4);
+    const uvMax = Math.max(0, data[4].ebit * 6);
+
+    // Ampel
+    const ampel = beJahr <= 2 && roi5 > 1.0 ? "green"
+                : beJahr <= 3 && roi5 > 0.3 ? "warn" : "red";
+
+    return {
+      gesamtInvest, eigenkapital, fremdkapital, annuitaet: Math.round(annuitaet),
+      varQ, fixSonstig, data, gesamtGewinn, roi5, paybackIdx, beJahr,
+      uvMin, uvMax, ampel, tilgungsplan
+    };
+  }, [
+    franchiseGebuehr, itAusstattung, ekPct, zinsPct, laufzeit,
+    franchisePct, werbePct, gehaltGF, gehaltMA,
+    miete, fahrzeug, versicherungen, steuerberater, itSoftware, marketing, sonstiges,
+    yearlyData, szenario
+  ]);
+
+  const { data } = calc;
+  const j1 = data[0];
+
+  // ── RENDER ────────────────────────────────────────────────────────────────
+  const ampelColor = calc.ampel === "green" ? G : calc.ampel === "warn" ? WARN : DANGER;
+  const ampelText  = calc.ampel === "green"
+    ? "Konzept wirtschaftlich tragfähig"
+    : calc.ampel === "warn"
+    ? "Konzept bedingt tragfähig – Annahmen prüfen"
+    : "Konzept unter diesen Annahmen defizitär";
+
+  return (
+    <div style={{ fontFamily:"'DM Sans','Helvetica Neue',sans-serif", background:"#f3f4f3", minHeight:"100vh", color:"#1a1a1a" }}>
+
+      {/* ── Header ── */}
+      <div style={{ background:G2, color:"#fff", padding:"0 28px" }}>
+        <div style={{ maxWidth:1320, margin:"0 auto", display:"flex", alignItems:"center", justifyContent:"space-between", height:58 }}>
+          <div style={{ display:"flex", alignItems:"baseline", gap:16 }}>
+            <span style={{ fontWeight:900, fontSize:16, letterSpacing:"0.05em" }}>GREENOX</span>
+            <span style={{ fontSize:12, opacity:0.6, letterSpacing:"0.05em" }}>FRANCHISE-KALKULATOR</span>
+          </div>
+          <Toggle
+            value={szenario}
+            onChange={setSzenario}
+            options={[
+              { value:"worst", label:"⚠ Worst −35%" },
+              { value:"base",  label:"◎ Base" },
+              { value:"best",  label:"✦ Best +35%" },
+            ]}
+          />
+        </div>
+      </div>
+
+      {/* ── Tabs ── */}
+      <div style={{ background:"#fff", borderBottom:"1px solid #e8e8e8" }}>
+        <div style={{ maxWidth:1320, margin:"0 auto", display:"flex", gap:0, padding:"0 28px" }}>
+          {[
+            { id:"planung",  label:"① Planung eingeben" },
+            { id:"ergebnis", label:"② Ergebnisse & Charts" },
+            { id:"details",  label:"③ Detailrechnung" },
+          ].map(t => (
+            <button key={t.id} onClick={() => setTab(t.id)} style={{
+              padding:"14px 20px", border:"none", background:"transparent", cursor:"pointer",
+              fontSize:13, fontWeight:700, color: tab===t.id ? G2 : "#888",
+              borderBottom: tab===t.id ? `3px solid ${G}` : "3px solid transparent",
+              transition:"all 0.15s"
+            }}>{t.label}</button>
+          ))}
+        </div>
+      </div>
+
+      <div style={{ maxWidth:1320, margin:"0 auto", padding:"24px 28px" }}>
+
+        {/* ── Ampel-Banner ── */}
+        <div style={{
+          background: calc.ampel==="green" ? "#f0fdf4" : calc.ampel==="warn" ? "#fffbeb" : "#fef2f2",
+          border:`1.5px solid ${ampelColor}30`,
+          borderLeft:`4px solid ${ampelColor}`,
+          borderRadius:10, padding:"12px 18px", marginBottom:20,
+          display:"flex", alignItems:"center", gap:12
+        }}>
+          <span style={{ fontSize:20 }}>{calc.ampel==="green"?"🟢":calc.ampel==="warn"?"🟡":"🔴"}</span>
+          <div style={{ flex:1 }}>
+            <span style={{ fontWeight:800, color:ampelColor }}>{ampelText}</span>
+            <span style={{ fontSize:12, color:"#777", marginLeft:16 }}>
+              Szenario: <strong>{szenario==="base"?"Basis":szenario==="best"?"Best Case (+35%)":"Worst Case (−35%)"}</strong>
+              {" · "}Break-Even: <strong>{calc.beJahr ? `Jahr ${calc.beJahr}` : ">"} 5"</strong>
+              {" · "}ROI 5J: <strong>{pct(calc.roi5)}</strong>
+              {" · "}Payback: <strong>{calc.paybackIdx >= 0 ? `Jahr ${calc.paybackIdx+1}` : "> 5 J."}</strong>
+            </span>
+          </div>
+        </div>
+
+        {/* ════════════════════════════════════════════════════════════════
+            TAB 1 – PLANUNG
+        ════════════════════════════════════════════════════════════════ */}
+        {tab === "planung" && (
+          <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:16 }}>
+
+            {/* Jahresplanung */}
+            <Card style={{ gridColumn:"1 / -1" }}>
+              <SecHead sub="Umsatz und Mitarbeiteranzahl frei pro Jahr definierbar">
+                Jahresplanung (editierbar)
+              </SecHead>
+              <JahresGrid
+                yearlyData={yearlyData}
+                onChange={handleYearChange}
+                gehaltGF={gehaltGF}
+                gehaltMA={gehaltMA}
+              />
+              <div style={{ marginTop:12, padding:"10px 12px", background:LIGHT, borderRadius:8, fontSize:12, color:G2 }}>
+                <strong>Personalkosten</strong> = (GF-Gehalt + MA-Gehalt × Anzahl) × 1,30 (inkl. Arbeitgeberanteile)
+              </div>
+            </Card>
+
+            {/* Investition */}
+            <Card>
+              <SecHead>Anfangsinvestition & Finanzierung</SecHead>
+              <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10 }}>
+                <NumField label="Franchisegebühr (einmalig)" value={franchiseGebuehr} onChange={setFranchiseGebuehr} step={500} />
+                <NumField label="IT & Büroausstattung" value={itAusstattung} onChange={setItAusstattung} step={500} />
+                <NumField label="Eigenkapitalanteil (%)" value={ekPct} onChange={setEkPct} unit="%" min={10} step={5} />
+                <NumField label="Zinssatz p.a. (%)" value={zinsPct} onChange={setZinsPct} unit="%" min={0} step={0.5} />
+                <NumField label="Kreditlaufzeit (Jahre)" value={laufzeit} onChange={setLaufzeit} unit="J" min={1} step={1} />
+              </div>
+              <div style={{ marginTop:10, padding:"10px 12px", background:LIGHT, borderRadius:8, fontSize:12 }}>
+                <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:4 }}>
+                  <span style={{ color:"#666" }}>Gesamtinvestition:</span><strong>{eur(calc.gesamtInvest)}</strong>
+                  <span style={{ color:"#666" }}>Eigenkapital:</span><strong style={{color:G}}>{eur(calc.eigenkapital)}</strong>
+                  <span style={{ color:"#666" }}>Fremdkapital:</span><strong>{eur(calc.fremdkapital)}</strong>
+                  <span style={{ color:"#666" }}>Jährl. Annuität:</span><strong>{eur(calc.annuitaet)}</strong>
+                </div>
+              </div>
+            </Card>
+
+            {/* Franchise + Gehälter */}
+            <Card>
+              <SecHead>Franchise-Konditionen & Gehälter</SecHead>
+              <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10 }}>
+                <NumField label="Franchise-Gebühr laufend (%)" value={franchisePct} onChange={setFranchisePct} unit="%" min={0} step={0.5}
+                  hint={`= ${eur(Math.round(j1.umsatz * franchisePct/100))} in Jahr 1`}/>
+                <NumField label="Werbekostenumlage (%)" value={werbePct} onChange={setWerbePct} unit="%" min={0} step={0.5}
+                  hint={`= ${eur(Math.round(j1.umsatz * werbePct/100))} in Jahr 1`}/>
+                <NumField label="Gehalt Geschäftsführer (brutto)" value={gehaltGF} onChange={setGehaltGF} step={1000}
+                  hint={`inkl. AG: ${eur(Math.round(gehaltGF*1.3))}`}/>
+                <NumField label="Gehalt je Mitarbeiter (brutto)" value={gehaltMA} onChange={setGehaltMA} step={1000}
+                  hint={`inkl. AG: ${eur(Math.round(gehaltMA*1.3))}`}/>
+              </div>
+              <div style={{ marginTop:10, padding:"10px 12px", background:"#fffbeb", borderRadius:8, fontSize:12, color:"#7a5000" }}>
+                Variable Gesamtlast: <strong>{pct(calc.varQ)}</strong> vom Umsatz
+                = Franchise {franchisePct} % + Werbung {werbePct} %
+              </div>
+            </Card>
+
+            {/* Betriebskosten */}
+            <Card style={{ gridColumn:"1 / -1" }}>
+              <SecHead sub="Jährliche Fixkosten (unabhängig vom Umsatz)">Betriebskosten</SecHead>
+              <div style={{ display:"grid", gridTemplateColumns:"repeat(4,1fr)", gap:10 }}>
+                <NumField label="Büromiete inkl. NK" value={miete} onChange={setMiete} step={500} />
+                <NumField label="Fahrzeugleasing" value={fahrzeug} onChange={setFahrzeug} step={500} />
+                <NumField label="Versicherungen" value={versicherungen} onChange={setVersicherungen} step={200} />
+                <NumField label="Steuerberater / Buchhaltung" value={steuerberater} onChange={setSteuerberater} step={200} />
+                <NumField label="IT / Software / Lizenzen" value={itSoftware} onChange={setItSoftware} step={200} />
+                <NumField label="Lokales Marketing" value={marketing} onChange={setMarketing} step={200} />
+                <NumField label="Sonstige Betriebskosten" value={sonstiges} onChange={setSonstiges} step={200} />
+              </div>
+              <div style={{ marginTop:10, padding:"10px 12px", background:LIGHT, borderRadius:8, fontSize:12, color:G2 }}>
+                Fixe Betriebskosten (ohne Personal): <strong>{eur(calc.fixSonstig)} p.a.</strong>
+                <span style={{ marginLeft:16, color:"#888" }}>+ Personalkosten je nach MA-Anzahl pro Jahr → siehe Jahresplanung oben</span>
+              </div>
+            </Card>
+
+          </div>
+        )}
+
+        {/* ════════════════════════════════════════════════════════════════
+            TAB 2 – ERGEBNISSE
+        ════════════════════════════════════════════════════════════════ */}
+        {tab === "ergebnis" && (
+          <div style={{ display:"flex", flexDirection:"column", gap:16 }}>
+
+            {/* KPI-Band */}
+            <KPIBand items={[
+              { label:"Investition gesamt", value:eur(calc.gesamtInvest), sub:`EK ${eur(calc.eigenkapital)} · FK ${eur(calc.fremdkapital)}` },
+              { label:"Umsatz Jahr 1", value:eur(j1.umsatz), sub:`Break-Even bei ${eur(j1.beUmsatz)}`, col: j1.umsatz>=j1.beUmsatz ? G : DANGER },
+              { label:"EBIT Jahr 1", value:eur(j1.ebit), sub: j1.ebit>=0?"Profitabel":"Defizitär", col:clr(j1.ebit) },
+              { label:"Break-Even", value:`Jahr ${calc.beJahr||">5"}`, sub:`Payback: Jahr ${calc.paybackIdx>=0?calc.paybackIdx+1:">5"}`, col: calc.beJahr<=2?G:calc.beJahr<=3?WARN:DANGER },
+              { label:"5-Jahres-ROI", value:pct(calc.roi5), sub:`Nettogewinn ges.: ${eur(calc.gesamtGewinn)}`, col: calc.roi5>1?G:calc.roi5>0.3?WARN:DANGER },
+              { label:"Unternehmenswert 2030", value:`${eur(calc.uvMin)}–${eur(calc.uvMax)}`, sub:"EBIT J5 × 4–6×", col:G2 },
+            ]}/>
+
+            {/* GuV-Chart */}
+            <Card>
+              <SecHead sub="Umsatz, Gesamtkosten, EBIT und Jahresergebnis im Vergleich">
+                Gewinn- & Verlustplanung
+              </SecHead>
+              <ResponsiveContainer width="100%" height={280}>
+                <ComposedChart data={data} margin={{top:8,right:16,left:0,bottom:0}}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0"/>
+                  <XAxis dataKey="name" tick={{fontSize:12}}/>
+                  <YAxis tickFormatter={v=>`${(v/1000).toFixed(0)}k`} tick={{fontSize:11}} width={48}/>
+                  <Tooltip content={<CustomTooltip/>}/>
+                  <Legend wrapperStyle={{fontSize:12}}/>
+                  <Bar dataKey="umsatz" name="Umsatz" fill="#bbdefb" radius={[4,4,0,0]} maxBarSize={60}/>
+                  <Bar dataKey="gesamtKosten" name="Gesamtkosten" fill="#ffccbc" radius={[4,4,0,0]} maxBarSize={60}/>
+                  <Line type="monotone" dataKey="ebit" name="EBIT" stroke={G} strokeWidth={3} dot={{r:5,fill:G,stroke:"#fff",strokeWidth:2}}/>
+                  <Line type="monotone" dataKey="jahresergebnis" name="Jahresergebnis" stroke={G2} strokeWidth={2} strokeDasharray="6 3" dot={{r:4,fill:G2}}/>
+                  <ReferenceLine y={0} stroke={DANGER} strokeWidth={1.5} strokeDasharray="4 2"/>
+                </ComposedChart>
+              </ResponsiveContainer>
+            </Card>
+
+            <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:16 }}>
+
+              {/* Kumulativer Cashflow */}
+              <Card>
+                <SecHead sub="Cashflow kumuliert ab Investitionszeitpunkt (inkl. AfA)">
+                  Kumulativer Cashflow & Payback
+                </SecHead>
+                <ResponsiveContainer width="100%" height={230}>
+                  <AreaChart
+                    data={[{name:"Start",kumulativCF:-calc.gesamtInvest},...data]}
+                    margin={{top:8,right:16,left:0,bottom:0}}
+                  >
+                    <defs>
+                      <linearGradient id="cfPos" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="5%" stopColor={G} stopOpacity={0.2}/>
+                        <stop offset="95%" stopColor={G} stopOpacity={0}/>
+                      </linearGradient>
+                      <linearGradient id="cfNeg" x1="0" y1="1" x2="0" y2="0">
+                        <stop offset="5%" stopColor={DANGER} stopOpacity={0.15}/>
+                        <stop offset="95%" stopColor={DANGER} stopOpacity={0}/>
+                      </linearGradient>
+                    </defs>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0"/>
+                    <XAxis dataKey="name" tick={{fontSize:12}}/>
+                    <YAxis tickFormatter={v=>`${(v/1000).toFixed(0)}k`} tick={{fontSize:11}} width={48}/>
+                    <Tooltip content={<CustomTooltip/>}/>
+                    <ReferenceLine y={0} stroke={DANGER} strokeWidth={1.5} strokeDasharray="4 2" label={{value:"Payback",fill:DANGER,fontSize:10,position:"right"}}/>
+                    <Area type="monotone" dataKey="kumulativCF" name="Kum. Cashflow"
+                      stroke={G} strokeWidth={2.5} fill="url(#cfPos)" dot={{r:5,fill:G,stroke:"#fff",strokeWidth:2}}/>
+                  </AreaChart>
+                </ResponsiveContainer>
+              </Card>
+
+              {/* Break-Even */}
+              <Card>
+                <SecHead sub="Benötigter vs. geplanter Umsatz je Jahr">
+                  Break-Even-Analyse
+                </SecHead>
+                <ResponsiveContainer width="100%" height={230}>
+                  <ComposedChart data={data} margin={{top:8,right:16,left:0,bottom:0}}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0"/>
+                    <XAxis dataKey="name" tick={{fontSize:12}}/>
+                    <YAxis tickFormatter={v=>`${(v/1000).toFixed(0)}k`} tick={{fontSize:11}} width={48}/>
+                    <Tooltip content={<CustomTooltip/>}/>
+                    <Legend wrapperStyle={{fontSize:12}}/>
+                    <Bar dataKey="beUmsatz" name="Break-Even-Umsatz (nötig)" fill="#ffccbc" radius={[4,4,0,0]} maxBarSize={60}/>
+                    <Line type="monotone" dataKey="umsatz" name="Geplanter Umsatz" stroke={G} strokeWidth={3} dot={{r:5,fill:G,stroke:"#fff",strokeWidth:2}}/>
+                  </ComposedChart>
+                </ResponsiveContainer>
+              </Card>
+
+              {/* Operativer CF */}
+              <Card>
+                <SecHead sub="Cashflow nach Jahresergebnis + AfA (vor Tilgung)">
+                  Operativer Cashflow
+                </SecHead>
+                <ResponsiveContainer width="100%" height={200}>
+                  <ComposedChart data={data} margin={{top:8,right:16,left:0,bottom:0}}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#f0f0f0"/>
+                    <XAxis dataKey="name" tick={{fontSize:12}}/>
+                    <YAxis tickFormatter={v=>`${(v/1000).toFixed(0)}k`} tick={{fontSize:11}} width={48}/>
+                    <Tooltip content={<CustomTooltip/>}/>
+                    <Legend wrapperStyle={{fontSize:12}}/>
+                    <Bar dataKey="operativerCF" name="Operativer CF" fill="#c8e6c9" radius={[4,4,0,0]} maxBarSize={60}/>
+                    <Line type="monotone" dataKey="freiCF" name="Freier CF (nach Tilgung)" stroke={G2} strokeWidth={2.5} dot={{r:4,fill:G2}}/>
+                    <ReferenceLine y={0} stroke={DANGER} strokeWidth={1} strokeDasharray="4 2"/>
+                  </ComposedChart>
+                </ResponsiveContainer>
+              </Card>
+
+              {/* Kostenstruktur J1 */}
+              <Card>
+                <SecHead sub="Aufschlüsselung aller Kostenpositionen im ersten Jahr">
+                  Kostenstruktur Jahr 1
+                </SecHead>
+                {(() => {
+                  const items = [
+                    { label:`Personal GF`, val: Math.round(gehaltGF*1.3), col:G2 },
+                    { label:`Personal MA (${j1.anzMA}×)`, val: Math.round(gehaltMA*1.3*j1.anzMA), col:"#388e3c" },
+                    { label:"Miete", val:miete, col:"#66bb6a" },
+                    { label:"Fahrzeug", val:fahrzeug, col:"#81c784" },
+                    { label:"IT/Software", val:itSoftware, col:"#a5d6a7" },
+                    { label:"Versicherungen", val:versicherungen, col:"#c8e6c9" },
+                    { label:"Steuerberater", val:steuerberater, col:"#e8f5e9" },
+                    { label:"Marketing", val:marketing, col:"#f1f8e9" },
+                    { label:"Sonstiges", val:sonstiges, col:"#f9fbe7" },
+                    { label:`Franchise (${franchisePct}%)`, val:Math.round(j1.umsatz*franchisePct/100), col:WARN },
+                    { label:`Werbeumlage (${werbePct}%)`, val:Math.round(j1.umsatz*werbePct/100), col:"#fbbf24" },
+                  ].filter(x => x.val > 0);
+                  const total = items.reduce((s,x)=>s+x.val,0);
+                  return (
+                    <div>
+                      {items.map((it,i) => (
+                        <div key={i} style={{ display:"flex", alignItems:"center", gap:8, marginBottom:6 }}>
+                          <div style={{ width:10, height:10, borderRadius:2, background:it.col, flexShrink:0 }}/>
+                          <div style={{ fontSize:12, color:"#555", flex:1 }}>{it.label}</div>
+                          <div style={{ fontSize:12, fontWeight:700, fontVariantNumeric:"tabular-nums" }}>{eur(it.val)}</div>
+                          <div style={{ fontSize:11, color:"#aaa", width:40, textAlign:"right" }}>{(it.val/total*100).toFixed(0)} %</div>
+                        </div>
+                      ))}
+                      <div style={{ borderTop:`1px solid #e0e0e0`, marginTop:8, paddingTop:8, display:"flex", justifyContent:"space-between" }}>
+                        <span style={{ fontSize:12, fontWeight:800 }}>Gesamt</span>
+                        <span style={{ fontSize:13, fontWeight:900, color:DANGER }}>{eur(total)}</span>
+                      </div>
+                    </div>
+                  );
+                })()}
+              </Card>
+
+            </div>
+          </div>
+        )}
+
+        {/* ════════════════════════════════════════════════════════════════
+            TAB 3 – DETAILRECHNUNG
+        ════════════════════════════════════════════════════════════════ */}
+        {tab === "details" && (
+          <div style={{ display:"flex", flexDirection:"column", gap:16 }}>
+
+            {/* Vollständige GuV-Tabelle */}
+            <Card style={{ overflowX:"auto" }}>
+              <SecHead>Vollständige Gewinn- & Verlustrechnung</SecHead>
+              <table style={{ width:"100%", borderCollapse:"collapse", fontSize:13 }}>
+                <thead>
+                  <tr style={{ background:G2, color:"#fff" }}>
+                    <th style={{ padding:"10px 14px", textAlign:"left", fontWeight:700, fontSize:12, width:220 }}>Position</th>
+                    {data.map(d => (
+                      <th key={d.name} style={{ padding:"10px 12px", textAlign:"right", fontWeight:700, fontSize:12 }}>{d.name}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {[
+                    { label:"Umsatzerlöse", key:"umsatz", top:true },
+                    { label:"− Variable Kosten (Franchise+Werbung)", key:"varK", neg:true },
+                    { label:"= Rohertrag (Deckungsbeitrag 1)", key:"umsatzNachVariabel", bold:true, separator:true },
+                    { label:"− Personalkosten (inkl. AG-Anteile)", key:"personalK", neg:true },
+                    { label:"− Sonstige Fixkosten", calc: d => d.fixK - d.personalK, neg:true },
+                    { label:"= EBITDA", key:"ebitda", bold:true, separator:true },
+                    { label:"− Abschreibungen (AfA)", key:"afa", neg:true },
+                    { label:"= EBIT", key:"ebit", bold:true, separator:true, highlight:true },
+                    { label:"− Zinsaufwand", key:"zins", neg:true },
+                    { label:"= EBT (Ergebnis vor Steuern)", key:"ebt", bold:true, separator:true },
+                    { label:"− Steuern (GewSt + KSt + SolZ)", key:"steuern", neg:true },
+                    { label:"= Jahresergebnis (Netto)", key:"jahresergebnis", bold:true, highlight:true, separator:true },
+                    { label:"+ AfA (non-cash)", key:"afa" },
+                    { label:"= Operativer Cashflow", key:"operativerCF", bold:true },
+                    { label:"− Tilgung", calc: (d,i) => calc.tilgungsplan[i].tilgung, neg:true },
+                    { label:"= Freier Cashflow", key:"freiCF", bold:true, separator:true },
+                    { label:"Kumulativer Cashflow", key:"kumulativCF", bold:true, highlight:true },
+                  ].map((row, ri) => (
+                    <tr key={ri} style={{
+                      background: row.separator ? (row.highlight ? LIGHT : "#f9f9f9") : ri%2===0?"#fff":"#f9f9f9",
+                      borderTop: row.separator ? `1.5px solid #e0e0e0` : "none"
+                    }}>
+                      <td style={{ padding:"8px 14px", fontWeight:row.bold?700:400, color: row.label.startsWith("=")?G2:"#333", fontSize:12 }}>{row.label}</td>
+                      {data.map((d,di) => {
+                        const v = row.key ? d[row.key] : row.calc(d, di);
+                        const isNeg = v < 0;
+                        return (
+                          <td key={di} style={{
+                            padding:"8px 12px", textAlign:"right",
+                            fontWeight: row.bold?700:400,
+                            color: row.highlight ? clr(v) : isNeg && !row.neg ? DANGER : "#444",
+                            fontVariantNumeric:"tabular-nums", fontSize:12
+                          }}>
+                            {eur(v)}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Card>
+
+            {/* Tilgungsplan */}
+            <Card>
+              <SecHead>Tilgungsplan (Annuitätenkredit)</SecHead>
+              <table style={{ width:"100%", borderCollapse:"collapse", fontSize:13 }}>
+                <thead>
+                  <tr style={{ background:G2, color:"#fff" }}>
+                    {["Jahr","Anfangsschuld","Annuität","davon Zinsen","davon Tilgung","Restschuld"].map(h => (
+                      <th key={h} style={{ padding:"9px 12px", textAlign:"right", fontWeight:700, fontSize:12, ":first-child":{textAlign:"left"} }}>{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {(() => {
+                    let rs = calc.fremdkapital;
+                    return YEARS.map((j,i) => {
+                      const tp = calc.tilgungsplan[i];
+                      const anfang = rs;
+                      rs = Math.max(0, rs - tp.tilgung);
+                      return (
+                        <tr key={j} style={{ background:i%2===0?"#fff":"#f9f9f9" }}>
+                          <td style={{ padding:"8px 12px", fontWeight:700, color:G2 }}>Jahr {j}</td>
+                          {[anfang, calc.annuitaet, tp.zins, tp.tilgung, rs].map((v,vi) => (
+                            <td key={vi} style={{ padding:"8px 12px", textAlign:"right", fontVariantNumeric:"tabular-nums", color: vi===4&&v===0?G:"#444" }}>
+                              {eur(v)}
+                            </td>
+                          ))}
+                        </tr>
+                      );
+                    });
+                  })()}
+                </tbody>
+              </table>
+            </Card>
+
+            {/* Betriebswirtschaftliche Hinweise */}
+            <Card>
+              <SecHead>Rechenmethodik & Hinweise</SecHead>
+              <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:16, fontSize:12, color:"#555", lineHeight:1.6 }}>
+                <div>
+                  <div style={{ fontWeight:700, color:G2, marginBottom:6 }}>Berechnungslogik</div>
+                  <div><strong>Variable Kosten</strong> = Umsatz × (Franchise-% + Werbe-%)</div>
+                  <div><strong>Personalkosten</strong> = (GF-Gehalt + MA × MA-Gehalt) × 1,30</div>
+                  <div><strong>EBITDA</strong> = Umsatz − variable Kosten − alle Fixkosten</div>
+                  <div><strong>AfA</strong> = Gesamtinvestition / 5 Jahre (linear)</div>
+                  <div><strong>EBIT</strong> = EBITDA − AfA</div>
+                  <div><strong>EBT</strong> = EBIT − Zinsaufwand</div>
+                  <div><strong>Steuern</strong> = GewSt (ca. 14 %) + KSt (15 %) + SolZ (5,5 % auf KSt)</div>
+                  <div><strong>Op. Cashflow</strong> = Jahresergebnis + AfA</div>
+                </div>
+                <div>
+                  <div style={{ fontWeight:700, color:G2, marginBottom:6 }}>Szenario-Logik</div>
+                  <div><strong>Base Case</strong>: Geplante Jahresumsätze 1:1</div>
+                  <div><strong>Worst Case</strong>: Alle Umsätze × 0,65 (−35 %)</div>
+                  <div><strong>Best Case</strong>: Alle Umsätze × 1,35 (+35 %)</div>
+                  <div style={{ marginTop:8 }}>Kosten bleiben in allen Szenarien konstant (konservative Annahme). Variable Kosten passen sich automatisch an.</div>
+                  <div style={{ marginTop:8, color:"#999" }}>Alle Angaben ohne Gewähr. Kein Ersatz für steuerliche Beratung. Steuern sind vereinfacht berechnet.</div>
+                </div>
+              </div>
+            </Card>
+
+          </div>
+        )}
+
+        {/* Footer */}
+        <div style={{ marginTop:24, textAlign:"center", fontSize:11, color:"#bbb" }}>
+          GREENOX GmbH · Vogelsangstraße 18/1 · 70176 Stuttgart · info@greenox-group.de
+        </div>
+      </div>
+    </div>
+  );
+}
